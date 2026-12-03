@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ขอบคุณ — Body Scent</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    /* ปรับเฉพาะหน้าขอบคุณ */
+    .thanks {
+      display: flex;
+      align-items: center;
+      min-height: calc(100vh - 6rem);
+      min-height: calc(100svh - 6rem);
+      padding: var(--s-5) 0;
+      background: linear-gradient(180deg, var(--cream) 0%, var(--white) 100%);
+    }
+    .thanks .btn { margin-top: var(--s-3); }
+  </style>
+</head>
+<body>
+
+  <header class="site-header">
+    <div class="container nav">
+      <a class="logo" href="index.html">Body Scent</a>
+      <ul class="nav-links">
+        <li><a href="index.html">หน้าแรก</a></li>
+        <li><a href="product.html">สินค้า</a></li>
+      </ul>
+    </div>
+  </header>
+
+  <main class="thanks">
+    <div class="container text-center">
+      <h1>ขอบคุณสำหรับการสั่งซื้อ</h1>
+      <span class="rule" aria-hidden="true"></span>
+      <p>เราได้รับคำสั่งซื้อของคุณแล้ว ขอบคุณที่เลือก Body Scent</p>
+      <a class="btn" href="index.html">กลับหน้าแรก</a>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="logo">Body Scent</div>
+      <p>น้ำหอมฉีดตัวและโรลออน เลือกกลิ่นที่ใช่ ให้ทุกวันมี mood ของมันเอง</p>
+      <div class="footer-bottom">© 2026 Body Scent</div>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>
