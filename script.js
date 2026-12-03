@@ -1,15 +1,21 @@
 /* ==========================================================
    Body Scent — script.js (ใช้ร่วมทุกหน้า)
    ตรวจจาก element ที่มีในหน้านั้น แล้วรันเฉพาะฟังก์ชันที่เกี่ยวข้อง
-   - product.html : #product-list (+ #filter-bar)
-   - order.html   : #orderForm, #items, #total
-   - admin.html   : #ordersTable
+   - product.html : #filter-bar, #product-list
+   - order.html   : #orderForm, #customerName, #contact, #items, #total, #note
+   - admin.html   : #ordersTable tbody
    ========================================================== */
 
 (function () {
   "use strict";
 
-  var STORAGE_KEY = "bodyScentOrders";
+  /* ---------- Config ---------- */
+
+  var APPS_SCRIPT_URL =
+    "https://script.google.com/macros/s/AKfycbxjAvq_NjoBhwAx0Aavut-zV1p0rR5pPsnFHkgmY6zrWVi3sWr876jFL55Z_AloPv8j/exec";
+
+  var SHEET_CSV_URL =
+    "https://docs.google.com/spreadsheets/d/e/2PACX-1vTSj0ovpL7uIQAHaStndPrh94SHSFHvpTrjcvnfGzrQNmShwCgFT3HhhfebXXWq8SgRECXXMEvS8thO/pub?gid=0&single=true&output=csv";
 
   var MOOD_FILTERS = [
     { key: "all", label: "ทั้งหมด" },
@@ -19,12 +25,7 @@
     { key: "romance", label: "Romance" }
   ];
 
-  var MOOD_LABELS = {
-    fresh: "Fresh",
-    sweet: "Sweet",
-    confident: "Confident",
-    romance: "Romance"
-  };
+  var VALID_MOODS = ["fresh", "sweet", "confident", "romance"];
 
   var TYPE_LABELS = {
     spray: "สเปรย์ฉีดตัว",
@@ -40,23 +41,13 @@
     return node;
   }
 
-  function formatPrice(value) {
+  function formatNumber(value) {
     var n = Number(value);
     return isNaN(n) ? String(value) : n.toLocaleString("th-TH");
   }
 
-  // เติมค่าลง element ได้ทั้ง input/textarea (value) และ element ทั่วไป (textContent)
-  function setFieldValue(node, value) {
-    if (!node) return;
-    if ("value" in node) {
-      node.value = value;
-    } else {
-      node.textContent = value;
-    }
-  }
-
   /* ==========================================================
-     product.html
+     1) product.html
      ========================================================== */
 
   function initProductPage() {
@@ -70,7 +61,7 @@
     function getMoodFromUrl() {
       var mood = new URLSearchParams(window.location.search).get("mood");
       mood = mood ? mood.toLowerCase() : "all";
-      return MOOD_LABELS[mood] ? mood : "all";
+      return VALID_MOODS.indexOf(mood) !== -1 ? mood : "all";
     }
 
     function buildCard(p) {
@@ -96,13 +87,16 @@
       if (p.size) metaParts.push(p.size);
       var meta = el("p", "card-meta", metaParts.join(" • "));
 
-      var desc = el("p", "card-desc", p.description);
-
       var foot = el("div", "card-foot");
-      var price = el("span", "price", formatPrice(p.price));
+      var price = el("span", "price", formatNumber(p.price));
       price.appendChild(el("small", null, " บาท"));
 
-      var itemName = p.size ? p.name + " " + p.size : p.name;
+      // ชื่อสินค้าที่ส่งไปหน้า order (ไม่ต่อไซส์ซ้ำถ้าชื่อมีไซส์อยู่แล้ว)
+      var itemName = p.name;
+      if (p.size && p.name.indexOf(p.size) === -1) {
+        itemName = p.name + " " + p.size;
+      }
+
       var buy = el("a", "btn btn--gold", "สั่งซื้อ");
       buy.href =
         "order.html?item=" + encodeURIComponent(itemName) +
@@ -113,7 +107,9 @@
 
       body.appendChild(title);
       body.appendChild(meta);
-      body.appendChild(desc);
+      if (p.description) {
+        body.appendChild(el("p", "card-desc", p.description));
+      }
       body.appendChild(foot);
 
       card.appendChild(media);
@@ -157,11 +153,9 @@
         var btn = el("button", "filter-btn");
         btn.type = "button";
         btn.setAttribute("data-mood", f.key);
-        if (f.key !== "all") btn.setAttribute("data-mood-color", f.key);
 
         if (f.key !== "all") {
           var dot = el("span", "mood-dot");
-          dot.setAttribute("data-mood", f.key);
           dot.style.setProperty("--mood", "var(--" + f.key + ")");
           dot.setAttribute("aria-hidden", "true");
           btn.appendChild(dot);
@@ -206,127 +200,177 @@
   }
 
   /* ==========================================================
-     order.html
+     2) order.html
      ========================================================== */
 
   function initOrderPage() {
     var form = document.getElementById("orderForm");
     if (!form) return;
 
-    var itemsField = document.getElementById("items");
-    var totalField = document.getElementById("total");
-
-    // เติม item / price จาก URL ลงทั้งสองช่องเสมอ
+    // เติม item -> #items และ price -> #total ทันทีที่โหลดหน้า
     var params = new URLSearchParams(window.location.search);
     var item = params.get("item");
     var price = params.get("price");
 
-    if (item !== null) setFieldValue(itemsField, item);
-    if (price !== null) setFieldValue(totalField, price);
+    var itemsField = document.getElementById("items");
+    var totalField = document.getElementById("total");
 
-    function readField(name) {
-      var field = form.elements[name];
-      return field && typeof field.value === "string" ? field.value.trim() : "";
+    if (itemsField && item !== null) itemsField.value = item;
+    if (totalField && price !== null) totalField.value = price;
+
+    function val(id) {
+      var node = document.getElementById(id);
+      return node ? node.value.trim() : "";
     }
 
     form.addEventListener("submit", function (e) {
       e.preventDefault();
 
       var payload = {
-        customerName: readField("customerName"),
-        contact: readField("contact"),
-        items: readField("items"),
-        total: readField("total"),
-        note: readField("note"),
-        timestamp: new Date().toISOString()
+        customerName: val("customerName"),
+        contact: val("contact"),
+        items: val("items"),
+        total: val("total"),
+        note: val("note")
       };
 
-      try {
-        var orders = [];
-        try {
-          var parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-          if (Array.isArray(parsed)) orders = parsed;
-        } catch (parseErr) {
-          orders = [];
-        }
-        orders.push(payload);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
-      } catch (err) {
-        console.error("บันทึกคำสั่งซื้อไม่สำเร็จ:", err);
-        alert("ไม่สามารถบันทึกคำสั่งซื้อได้ กรุณาลองใหม่อีกครั้ง");
-        return;
-      }
+      var submitBtn = form.querySelector('[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
 
-      window.location.href = "thankyou.html";
+      fetch(APPS_SCRIPT_URL, {
+        method: "POST",
+        body: JSON.stringify(payload)
+      })
+        .then(function () {
+          window.location.href = "thankyou.html";
+        })
+        .catch(function (error) {
+          console.error(error);
+          alert("เกิดข้อผิดพลาด กรุณาลองใหม่อีกครั้ง");
+          if (submitBtn) submitBtn.disabled = false;
+        });
     });
   }
 
   /* ==========================================================
-     admin.html
+     3) admin.html
      ========================================================== */
+
+  // parse CSV เอง: รองรับ "..." , "" แทนเครื่องหมายคำพูด และขึ้นบรรทัดใหม่ในช่อง
+  function parseCSV(text) {
+    var rows = [];
+    var row = [];
+    var field = "";
+    var inQuotes = false;
+
+    text = text.replace(/^\uFEFF/, "");
+
+    for (var i = 0; i < text.length; i++) {
+      var c = text.charAt(i);
+
+      if (inQuotes) {
+        if (c === '"') {
+          if (text.charAt(i + 1) === '"') {
+            field += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          field += c;
+        }
+      } else if (c === '"') {
+        inQuotes = true;
+      } else if (c === ",") {
+        row.push(field);
+        field = "";
+      } else if (c === "\n" || c === "\r") {
+        if (c === "\r" && text.charAt(i + 1) === "\n") i++;
+        row.push(field);
+        rows.push(row);
+        row = [];
+        field = "";
+      } else {
+        field += c;
+      }
+    }
+
+    if (field !== "" || row.length > 0) {
+      row.push(field);
+      rows.push(row);
+    }
+    return rows;
+  }
 
   function initAdminPage() {
     var table = document.getElementById("ordersTable");
     if (!table) return;
 
-    var tbody = table.querySelector("tbody") || table.appendChild(el("tbody"));
+    var tbody = table.querySelector("tbody");
+    if (!tbody) {
+      tbody = el("tbody");
+      table.appendChild(tbody);
+    }
+
     var COLUMNS = 6;
 
-    var orders = [];
-    try {
-      var parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-      if (Array.isArray(parsed)) orders = parsed;
-    } catch (err) {
-      console.error("อ่านข้อมูลคำสั่งซื้อไม่สำเร็จ:", err);
+    function showMessage(text) {
+      tbody.innerHTML = "";
+      var tr = el("tr");
+      var td = el("td", null, text);
+      td.colSpan = COLUMNS;
+      td.style.textAlign = "center";
+      tr.appendChild(td);
+      tbody.appendChild(tr);
     }
 
-    tbody.innerHTML = "";
+    function render(rows) {
+      // ตัดแถวว่าง
+      rows = rows.filter(function (r) {
+        return r.some(function (cell) { return cell.trim() !== ""; });
+      });
 
-    if (orders.length === 0) {
-      var emptyRow = el("tr");
-      var emptyCell = el("td", null, "ยังไม่มีคำสั่งซื้อ");
-      emptyCell.colSpan = COLUMNS;
-      emptyCell.style.textAlign = "center";
-      emptyRow.appendChild(emptyCell);
-      tbody.appendChild(emptyRow);
-      return;
+      // ถ้าแถวแรกเป็นหัวคอลัมน์ (ช่องวันเวลาไม่ขึ้นต้นด้วยตัวเลข) ให้ข้าม
+      if (rows.length > 0 && !/^\s*\d/.test(rows[0][0] || "")) {
+        rows = rows.slice(1);
+      }
+
+      if (rows.length === 0) {
+        showMessage("ยังไม่มีคำสั่งซื้อ");
+        return;
+      }
+
+      // Apps Script ต่อแถวใหม่ท้ายชีตเสมอ -> กลับลำดับให้ล่าสุดขึ้นก่อน
+      rows.reverse();
+
+      tbody.innerHTML = "";
+      rows.forEach(function (r) {
+        var tr = el("tr");
+        for (var i = 0; i < COLUMNS; i++) {
+          var text = r[i] !== undefined && r[i] !== "" ? r[i] : "-";
+          if (i === 4 && text !== "-") {
+            text = isNaN(Number(text)) ? text : formatNumber(text) + " บาท";
+          }
+          tr.appendChild(el("td", null, text));
+        }
+        tbody.appendChild(tr);
+      });
     }
 
-    function time(o) {
-      var t = new Date(o && o.timestamp).getTime();
-      return isNaN(t) ? 0 : t;
-    }
+    showMessage("กำลังโหลดข้อมูล...");
 
-    // ล่าสุดขึ้นก่อน
-    orders
-      .slice()
-      .sort(function (a, b) { return time(b) - time(a); })
-      .forEach(function (o) {
-        var d = new Date(o.timestamp);
-        var dateText = isNaN(d.getTime()) ? "-" : d.toLocaleString("th-TH");
-
-        var totalNum = Number(o.total);
-        var totalText =
-          o.total === "" || o.total === undefined || o.total === null
-            ? "-"
-            : isNaN(totalNum)
-              ? String(o.total)
-              : totalNum.toLocaleString("th-TH") + " บาท";
-
-        var cells = [
-          dateText,
-          o.customerName || "-",
-          o.contact || "-",
-          o.items || "-",
-          totalText,
-          o.note || "-"
-        ];
-
-        var row = el("tr");
-        cells.forEach(function (text) {
-          row.appendChild(el("td", null, text));
-        });
-        tbody.appendChild(row);
+    // ใส่ตัวเลขท้าย URL กันเบราว์เซอร์ใช้ข้อมูลเก่าจาก cache
+    fetch(SHEET_CSV_URL + "&_=" + Date.now(), { cache: "no-store" })
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.text();
+      })
+      .then(function (text) {
+        render(parseCSV(text));
+      })
+      .catch(function (err) {
+        console.error("โหลดข้อมูลคำสั่งซื้อไม่สำเร็จ:", err);
+        showMessage("โหลดข้อมูลไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
       });
   }
 
